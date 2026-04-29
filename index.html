@@ -1,0 +1,978 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sara's Inbox Avalanche</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #0a0a1a;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    font-family: monospace;
+    overflow: hidden;
+  }
+  #gameWrapper {
+    position: relative;
+    display: inline-block;
+  }
+  canvas {
+    display: block;
+    image-rendering: pixelated;
+    cursor: crosshair;
+  }
+  #ui {
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    display: flex;
+    justify-content: space-between;
+    padding: 8px 16px;
+    pointer-events: none;
+    z-index: 10;
+  }
+  .ui-box {
+    background: rgba(0,0,0,0.7);
+    border: 2px solid #4af;
+    padding: 4px 12px;
+    color: #4af;
+    font-size: 14px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    image-rendering: pixelated;
+  }
+  .ui-box span { color: #fff; }
+  #overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(0,0,0,0.85);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 20;
+    color: #fff;
+  }
+  #overlay h1 {
+    font-size: 32px;
+    color: #4af;
+    text-shadow: 2px 2px #000;
+    letter-spacing: 4px;
+    margin-bottom: 8px;
+    text-transform: uppercase;
+  }
+  #overlay .subtitle {
+    font-size: 13px;
+    color: #adf;
+    margin-bottom: 24px;
+    letter-spacing: 2px;
+  }
+  #overlay .story {
+    font-size: 11px;
+    color: #ccc;
+    max-width: 340px;
+    text-align: center;
+    line-height: 1.8;
+    margin-bottom: 28px;
+    border: 1px solid #333;
+    padding: 12px;
+    background: rgba(0,30,60,0.5);
+  }
+  #overlay button {
+    background: #1a3a5a;
+    border: 3px solid #4af;
+    color: #4af;
+    font-family: monospace;
+    font-size: 18px;
+    padding: 10px 36px;
+    cursor: pointer;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    transition: background 0.1s;
+  }
+  #overlay button:hover { background: #2a5a8a; color: #fff; }
+  #overlay .finalScore {
+    font-size: 22px;
+    color: #fa4;
+    margin-bottom: 16px;
+    letter-spacing: 2px;
+  }
+  #overlay .highScore {
+    font-size: 13px;
+    color: #8cf;
+    margin-bottom: 20px;
+    letter-spacing: 1px;
+  }
+  .heart { color: #f44; font-size: 16px; margin: 0 2px; }
+  .heart.empty { color: #333; }
+  #lives { display: flex; align-items: center; gap: 2px; }
+  #combo {
+    position: absolute;
+    font-size: 20px;
+    font-family: monospace;
+    font-weight: bold;
+    pointer-events: none;
+    z-index: 15;
+    text-shadow: 1px 1px #000;
+    transition: opacity 0.3s;
+  }
+</style>
+</head>
+<body>
+<div id="gameWrapper">
+  <canvas id="gameCanvas" width="640" height="400"></canvas>
+  <div id="ui">
+    <div class="ui-box">SCORE: <span id="scoreDisplay">0</span></div>
+    <div class="ui-box" id="lives">
+      <span class="heart" id="h1">♥</span>
+      <span class="heart" id="h2">♥</span>
+      <span class="heart" id="h3">♥</span>
+    </div>
+    <div class="ui-box">WAVE: <span id="waveDisplay">1</span></div>
+  </div>
+  <div id="overlay">
+    <h1>Sara's<br>Inbox<br>Avalanche</h1>
+    <div class="subtitle">★ AN 8-BIT OFFICE SURVIVAL ★</div>
+    <div class="story">
+      Sara just wants to sit at her desk in peace.<br>
+      But messages, emails, and expense reports<br>
+      keep flying at her from all directions!<br><br>
+      <strong>CLICK</strong> to swat them away.<br>
+      Miss 3 tasks and it's game over!
+    </div>
+    <button id="startBtn">▶ START</button>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+ctx.imageSmoothingEnabled = false;
+
+const W = canvas.width;
+const H = canvas.height;
+
+// ── Pixel palette ──────────────────────────────────────────────────────────
+const C = {
+  skin:   '#f5c8a0', skinDark:'#d4956e',
+  hair:   '#3a1f0a',
+  shirt:  '#2a6abf', shirtDark:'#1a4a8f',
+  pants:  '#2c2c4a',
+  chair:  '#7a3a1a', chairDark:'#5a2a0a',
+  desk:   '#8b5a2b', deskTop:'#a0724a',
+  floor:  '#1a1a2e',
+  wall:   '#1e2a3a',
+  wallAcc:'#243344',
+  monitor:'#111', monitorFrame:'#444',
+  screen: '#00ff88',
+  white:  '#ffffff',
+  black:  '#000000',
+  swat:   '#ffee44',
+  miss:   '#ff4444',
+  env:    '#f0e080', envDark:'#c8b840',
+  paper:  '#e8e0d0', paperLine:'#b0a890',
+  email:  '#44aaff', emailDark:'#2288cc',
+  slack:  '#4a154b', slackAccent:'#e01e5a',
+  meeting:'#e84040', meetingDark:'#c02020',
+  report: '#88cc44', reportDark:'#669922',
+};
+
+// ── Audio helper ──────────────────────────────────────────────────────────
+const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+let bgMusicPlaying = false;
+let bgMusicTime = 0;
+
+function playTone(freq, duration, type='sine') {
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.frequency.value = freq;
+  osc.type = type;
+  gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+  osc.start(audioCtx.currentTime);
+  osc.stop(audioCtx.currentTime + duration);
+}
+
+function playSwat() { // Success beep
+  playTone(523, 0.15, 'square'); // C5
+}
+
+function playMiss() { // Failure beep (descending)
+  playTone(392, 0.08, 'square'); // G4
+  setTimeout(() => playTone(330, 0.12, 'square'), 40); // E4
+}
+
+function playWave() { // Wave up sound
+  playTone(440, 0.06, 'sine'); // A4
+  setTimeout(() => playTone(523, 0.06, 'sine'), 80); // C5
+  setTimeout(() => playTone(659, 0.12, 'sine'), 160); // E5
+}
+
+function startBackgroundMusic() {
+  if(bgMusicPlaying) return;
+  bgMusicPlaying = true;
+  playBackgroundMelody();
+}
+
+function playBackgroundMelody() {
+  if(!bgMusicPlaying || state !== 'playing') return;
+
+  // Simple 8-note chiptune melody that loops
+  const melody = [
+    { freq: 330, dur: 0.25 }, // E4
+    { freq: 392, dur: 0.25 }, // G4
+    { freq: 494, dur: 0.25 }, // B4
+    { freq: 523, dur: 0.25 }, // C5
+    { freq: 494, dur: 0.25 }, // B4
+    { freq: 392, dur: 0.25 }, // G4
+    { freq: 330, dur: 0.25 }, // E4
+    { freq: 294, dur: 0.5 },  // D4 (held longer)
+  ];
+
+  let startTime = audioCtx.currentTime;
+  melody.forEach((note, i) => {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+
+    osc.frequency.value = note.freq;
+    osc.type = 'square';
+
+    // Softer background volume
+    gain.gain.setValueAtTime(0.08, startTime);
+    gain.gain.exponentialRampToValueAtTime(0.02, startTime + note.dur);
+
+    let noteStart = startTime;
+    melody.slice(0, i).forEach(n => noteStart += n.dur);
+
+    osc.start(noteStart);
+    osc.stop(noteStart + note.dur);
+  });
+
+  // Loop after melody completes
+  const totalDur = melody.reduce((sum, note) => sum + note.dur, 0);
+  setTimeout(playBackgroundMelody, totalDur * 1000);
+}
+
+function stopBackgroundMusic() {
+  bgMusicPlaying = false;
+}
+
+// ── Game state ─────────────────────────────────────────────────────────────
+let state = 'menu'; // menu | playing | gameover
+let score = 0;
+let lives = 3;
+let highScore = parseInt(localStorage.getItem('saraHS') || '0');
+let wave = 1;
+let frameCount = 0;
+let spawnTimer = 0;
+let tasks = [];
+let particles = [];
+let saraAnim = 0; // idle bob frame
+let combos = [];
+let saraHitAnim = 0; // hand swat animation frame
+let saraKnockback = 0; // knockback distance from hit
+let saraFaceState = 'idle'; // idle | hit (for facial expression)
+
+// Task types with individual speeds (slower overall)
+const TASK_TYPES = [
+  { id:'email',   label:'EMAIL',   color: C.email,   dark: C.emailDark,  speed: 0.6, w:36, h:28, points:10, minWave: 1 },
+  { id:'slack',   label:'SLACK',   color: C.slack,   dark: C.slackAccent,speed: 0.8, w:32, h:32, points:15, minWave: 2 },
+  { id:'meeting', label:'MEETING', color: C.meeting, dark: C.meetingDark, speed: 0.5, w:44, h:28, points:20, minWave: 3 },
+  { id:'expense', label:'EXPENSE', color: C.report,  dark: C.reportDark,  speed: 0.45, w:32, h:40, points:25, minWave: 4 },
+  { id:'memo',    label:'MEMO',    color: C.env,     dark: C.envDark,     speed: 0.7, w:36, h:26, points:10, minWave: 5 },
+];
+
+// ── Pixel drawing helpers ──────────────────────────────────────────────────
+function px(x,y,w,h,color) {
+  ctx.fillStyle = color;
+  ctx.fillRect(Math.round(x), Math.round(y), w, h);
+}
+
+function drawPixelText(text, x, y, color, scale=1) {
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.font = `${8*scale}px monospace`;
+  ctx.imageSmoothingEnabled = false;
+  ctx.fillText(text, x, y);
+  ctx.restore();
+}
+
+// ── Draw scene background ──────────────────────────────────────────────────
+function drawBackground() {
+  // Wall
+  px(0, 0, W, H*0.65, C.wall);
+  // Wall panels (decorative horizontal lines)
+  for(let i=0;i<3;i++){
+    px(0, 30+i*60, W, 3, C.wallAcc);
+  }
+  // Floor
+  px(0, H*0.65, W, H*0.35, C.floor);
+  // Floor line
+  px(0, H*0.65, W, 4, '#2a2a4a');
+
+  // Window on left
+  px(20, 40, 80, 100, '#1a3050');
+  px(20, 40, 80, 5, '#556');   // top frame
+  px(20, 135, 80, 5, '#556');  // bottom frame
+  px(20, 40, 5, 100, '#556');  // left frame
+  px(95, 40, 5, 100, '#556');  // right frame
+  px(57, 40, 5, 100, '#556');  // middle divider
+  px(20, 87, 80, 5, '#556');   // horizontal divider
+  // Window light
+  px(25, 45, 30, 40, '#1a3a60');
+  px(25, 92, 30, 40, '#1a3a60');
+  px(62, 45, 28, 40, '#1a3060');
+  px(62, 92, 28, 40, '#1a3060');
+  // Window highlight
+  px(27, 47, 6, 16, 'rgba(200,220,255,0.15)');
+
+  // Calendar on wall
+  px(560, 30, 55, 65, '#eee');
+  px(560, 30, 55, 12, '#e84040');
+  px(563, 46, 49, 46, '#fafafa');
+  // Calendar grid lines
+  for(let r=0;r<4;r++) for(let c=0;c<7;c++){
+    if((r*7+c)<28) px(564+c*7, 48+r*10, 5, 8, r===1&&c===2?'#e84040':'#ccc');
+  }
+  px(563, 35, 6, 10, '#c00'); // hanger
+  px(604, 35, 6, 10, '#c00');
+
+  // Motivational poster on wall
+  px(440, 25, 100, 70, '#1a2a1a');
+  px(443, 28, 94, 64, '#2a3a2a');
+  px(450, 35, 80, 12, '#4a8a4a');
+  px(450, 52, 80, 6, '#3a6a3a');
+  px(450, 62, 60, 4, '#3a6a3a');
+  // "HANG IN THERE" text implied by colored blocks
+  for(let i=0;i<8;i++) px(452+i*9, 37, 7, 8, i%2===0?'#5a9a5a':'#3a7a3a');
+}
+
+// ── Draw desk ──────────────────────────────────────────────────────────────
+function drawDesk() {
+  // Desk body
+  px(160, 270, 380, 100, C.desk);
+  // Desk top surface
+  px(155, 260, 390, 18, C.deskTop);
+  // Desk shadow line
+  px(155, 278, 390, 3, '#6a3a1a');
+  // Desk legs
+  px(170, 370, 20, 30, C.desk);
+  px(500, 370, 20, 30, C.desk);
+
+  // Monitor on desk
+  // Stand
+  px(295, 240, 10, 22, '#555');
+  px(280, 257, 40, 6, '#444');
+  // Monitor frame
+  px(245, 175, 110, 70, C.monitorFrame);
+  // Screen
+  px(250, 180, 100, 60, C.monitor);
+  // Screen content (code/spreadsheet simulation)
+  for(let r=0;r<5;r++){
+    let rowColor = ['#00ff88','#00cc66','#0088ff','#ffcc00','#ff6688'][r];
+    px(254, 184+r*11, 20+Math.sin(r)*15, 7, rowColor+'44');
+    px(278, 184+r*11, 30+Math.cos(r)*10, 7, rowColor+'33');
+  }
+  // Screen glow
+  ctx.save();
+  ctx.globalAlpha = 0.08;
+  let grad = ctx.createRadialGradient(300,210,5,300,210,60);
+  grad.addColorStop(0,'#00ff88');
+  grad.addColorStop(1,'transparent');
+  ctx.fillStyle = grad;
+  ctx.fillRect(245,175,110,70);
+  ctx.restore();
+
+  // Keyboard
+  px(255, 263, 90, 10, '#555');
+  px(257, 265, 86, 6, '#444');
+  for(let i=0;i<9;i++) px(259+i*9, 266, 7, 4, '#666');
+
+  // Coffee mug
+  px(485, 243, 22, 24, '#8b3a2a');
+  px(487, 245, 18, 20, '#6b2a1a');
+  px(507, 250, 5, 10, '#8b3a2a'); // handle
+  px(488, 247, 16, 3, '#cc6644'); // liquid top
+  // Steam
+  ctx.save();
+  ctx.globalAlpha = 0.4 + 0.2*Math.sin(frameCount*0.05);
+  ctx.strokeStyle = '#aaa';
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(492, 243); ctx.quadraticCurveTo(489, 234, 492, 228); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(497, 243); ctx.quadraticCurveTo(500, 234, 497, 228); ctx.stroke();
+  ctx.restore();
+
+  // Papers on desk (small stacks)
+  px(415, 254, 40, 6, C.paper);
+  px(412, 257, 40, 6, C.paper);
+  px(418, 260, 38, 5, C.paperLine);
+}
+
+// ── Draw Sara ──────────────────────────────────────────────────────────────
+function drawSara(bob) {
+  const bx = 200 - saraKnockback; // center x of Sara (moved left, knockback displacement)
+  const by = 200 + bob; // base y
+
+  // Chair back
+  px(bx-25, by+55, 50, 65, C.chair);
+  px(bx-22, by+57, 44, 60, C.chairDark);
+  // Chair seat
+  px(bx-30, by+105, 60, 18, C.chair);
+  // Chair arms
+  px(bx-30, by+80, 12, 30, C.chairDark);
+  px(bx+18, by+80, 12, 30, C.chairDark);
+  // Chair legs (visible)
+  px(bx-25, by+118, 8, 20, C.chairDark);
+  px(bx+17, by+118, 8, 20, C.chairDark);
+
+  // Legs/pants
+  px(bx-18, by+110, 16, 35, C.pants);
+  px(bx+2, by+110, 16, 35, C.pants);
+  // Feet / shoes
+  px(bx-20, by+140, 18, 8, '#222');
+  px(bx+2, by+140, 18, 8, '#222');
+
+  // Body / shirt
+  px(bx-18, by+55, 36, 55, C.shirt);
+  px(bx-16, by+57, 32, 50, C.shirt);
+  // Shirt collar shadow
+  px(bx-6, by+55, 12, 5, C.shirtDark);
+  // Shirt lines (button detail)
+  px(bx-1, by+62, 2, 35, C.shirtDark);
+
+  // Arms
+  let swatPower = Math.max(0, 1 - saraHitAnim / 8); // swing ease-out
+  let armSwing = saraHitAnim > 0 ? saraHitAnim * 3 : 0; // how far extended during swat
+
+  // Left arm resting on desk
+  px(bx-30, by+80, 14, 36, C.shirt);
+  px(bx-28, by+112, 16, 10, C.skin);  // left hand
+  // Right arm swinging (for swat)
+  px(bx+16-armSwing*0.5, by+80-armSwing*0.5, 14, 36+armSwing, C.shirt);
+  px(bx+14+armSwing*0.7, by+112-armSwing, 16+armSwing*0.5, 10+armSwing*0.3, C.skin);  // right hand swinging
+
+  // Neck
+  px(bx-5, by+42, 10, 16, C.skin);
+
+  // Head
+  px(bx-16, by+10, 32, 34, C.skin);
+  // Ear
+  px(bx-18, by+20, 4, 8, C.skinDark);
+  px(bx+14, by+20, 4, 8, C.skinDark);
+  // Eyes (blinking occasionally)
+  let blinkOpen = (frameCount % 120) < 110;
+  if(blinkOpen) {
+    px(bx-9, by+20, 5, 5, '#333'); // left eye
+    px(bx+4, by+20, 5, 5, '#333'); // right eye
+    // Eye shine
+    px(bx-8, by+21, 2, 2, '#fff');
+    px(bx+5, by+21, 2, 2, '#fff');
+  } else {
+    px(bx-10, by+22, 6, 2, '#333');
+    px(bx+3, by+22, 6, 2, '#333');
+  }
+  // Eyebrows (slight frown when tasks near or being hit)
+  let hasThreat = tasks.some(t => t.x < 420 && t.x > 200);
+  let isHit = saraFaceState === 'hit';
+  px(bx-11, by+16, 7, 2, C.hair);
+  px(bx+4, by+16, 7, 2, C.hair);
+  if(hasThreat || isHit) {
+    px(bx-11, by+14, 3, 2, C.hair);
+    px(bx+8, by+14, 3, 2, C.hair);
+  }
+  // Nose
+  px(bx-1, by+26, 3, 3, C.skinDark);
+  // Mouth (smile, worry, or pain)
+  if(isHit) {
+    // Shocked/pained mouth
+    px(bx-4, by+33, 2, 2, '#ff4444');
+    px(bx+2, by+33, 2, 2, '#ff4444');
+    px(bx-2, by+35, 4, 2, '#ff4444');
+  } else if(hasThreat) {
+    px(bx-5, by+33, 2, 2, '#b04a4a');
+    px(bx+3, by+33, 2, 2, '#b04a4a');
+    px(bx-3, by+35, 7, 2, '#b04a4a');
+  } else {
+    px(bx-5, by+33, 10, 2, '#b04a4a');
+    px(bx-6, by+33, 2, 3, '#b04a4a');
+    px(bx+4, by+33, 2, 3, '#b04a4a');
+  }
+
+  // Hair
+  // Top
+  px(bx-16, by+8, 32, 14, C.hair);
+  // Sides
+  px(bx-18, by+10, 5, 28, C.hair);
+  px(bx+13, by+10, 5, 28, C.hair);
+  // Bangs detail
+  px(bx-15, by+18, 8, 5, C.hair);
+  // Ponytail / hair style going back
+  px(bx+10, by+8, 14, 6, C.hair);
+  px(bx+14, by+6, 10, 24, C.hair);
+  px(bx+16, by+28, 8, 14, '#5a3010');
+
+  // Glasses
+  ctx.save();
+  ctx.strokeStyle = '#885522';
+  ctx.lineWidth = 2;
+  // Left lens
+  ctx.strokeRect(bx-13, by+17, 10, 9);
+  // Right lens
+  ctx.strokeRect(bx+3, by+17, 10, 9);
+  // Bridge
+  ctx.beginPath(); ctx.moveTo(bx-3, by+21); ctx.lineTo(bx+3, by+21); ctx.stroke();
+  // Arms
+  ctx.beginPath(); ctx.moveTo(bx-13, by+21); ctx.lineTo(bx-18, by+21); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(bx+13, by+21); ctx.lineTo(bx+18, by+21); ctx.stroke();
+  ctx.restore();
+}
+
+// ── Draw a task projectile ─────────────────────────────────────────────────
+function drawTask(task) {
+  const {x, y, type, wobble, age} = task;
+  const T = TASK_TYPES.find(t=>t.id===type);
+  const w = T.w, h = T.h;
+  const angle = wobble * 0.3 * Math.sin(age * 0.08);
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+
+  if(type === 'email' || type === 'memo') {
+    // Envelope shape
+    px(-w/2, -h/2, w, h, T.color);
+    px(-w/2+2, -h/2+2, w-4, h-4, T.dark);
+    // Envelope flap (V shape)
+    ctx.fillStyle = T.color;
+    ctx.beginPath();
+    ctx.moveTo(-w/2, -h/2);
+    ctx.lineTo(0, 0);
+    ctx.lineTo(w/2, -h/2);
+    ctx.closePath();
+    ctx.fill();
+    // Flap line
+    ctx.strokeStyle = T.dark;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(-w/2, -h/2);
+    ctx.lineTo(0, 2);
+    ctx.lineTo(w/2, -h/2);
+    ctx.stroke();
+    // Label
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 7px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(T.label, 0, h/2-4);
+  } else if(type === 'slack') {
+    // Slack-style speech bubble
+    px(-w/2, -h/2, w, h, T.color);
+    px(-w/2+2, -h/2+2, w-4, h-4, '#3a0a3a');
+    // # symbol
+    ctx.fillStyle = T.dark;
+    ctx.font = 'bold 14px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('#', 0, 5);
+    // tail
+    px(-6, h/2, 8, 6, T.color);
+    px(-8, h/2+4, 6, 4, T.color);
+    ctx.fillStyle = '#aaf';
+    ctx.font = '6px monospace';
+    ctx.fillText('SLACK', 0, h/2-3);
+  } else if(type === 'meeting') {
+    // Calendar icon
+    px(-w/2, -h/2, w, h, T.color);
+    px(-w/2, -h/2, w, 10, T.dark);
+    // Grid
+    for(let r=0;r<2;r++) for(let c=0;c<3;c++) {
+      px(-w/2+4+c*12, -h/2+14+r*9, 9, 7, 'rgba(255,255,255,0.3)');
+    }
+    px(-w/2+4+1*12, -h/2+14, 9, 7, '#fff'); // highlighted day
+    // Hangers
+    px(-w/2+6, -h/2-3, 5, 6, '#fff');
+    px(w/2-11, -h/2-3, 5, 6, '#fff');
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 6px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('MTG', 0, h/2-3);
+  } else if(type === 'expense') {
+    // Paper stack / document
+    // Shadow papers
+    px(-w/2+4, -h/2+4, w, h, '#667744');
+    px(-w/2+2, -h/2+2, w, h, T.dark);
+    px(-w/2, -h/2, w, h, T.color);
+    // Lines on paper
+    for(let i=0;i<4;i++) {
+      px(-w/2+4, -h/2+6+i*8, w-8, 3, 'rgba(0,0,0,0.2)');
+    }
+    ctx.fillStyle = '#446622';
+    ctx.font = 'bold 6px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('EXPENSE', 0, h/2-3);
+  }
+
+  // Urgency glow for tasks close to Sara
+  if(x < 380 && x > 200) {
+    ctx.globalAlpha = 0.3 + 0.2*Math.sin(age*0.2);
+    ctx.shadowColor = '#ff4444';
+    ctx.shadowBlur = 12;
+    px(-w/2-2, -h/2-2, w+4, h+4, 'rgba(255,50,50,0.0)');
+    ctx.globalAlpha = 1;
+    ctx.shadowBlur = 0;
+  }
+
+  ctx.restore();
+}
+
+// ── Particles ──────────────────────────────────────────────────────────────
+function spawnSwatParticles(x, y, color) {
+  for(let i=0;i<16;i++){
+    let angle = (i/16)*Math.PI*2;
+    let speed = 1.5 + Math.random()*3;
+    particles.push({
+      x, y,
+      vx: Math.cos(angle)*speed,
+      vy: Math.sin(angle)*speed - 1,
+      life: 1.0,
+      decay: 0.04 + Math.random()*0.03,
+      size: 2 + Math.random()*4,
+      color,
+      type: 'swat'
+    });
+  }
+  // Stars
+  for(let i=0;i<6;i++){
+    particles.push({
+      x: x + (Math.random()-0.5)*30,
+      y: y + (Math.random()-0.5)*20,
+      vx: (Math.random()-0.5)*2,
+      vy: -2 - Math.random()*2,
+      life: 1.0,
+      decay: 0.025,
+      size: 6,
+      color: C.swat,
+      type: 'star'
+    });
+  }
+}
+
+function spawnMissParticles(x, y) {
+  for(let i=0;i<10;i++){
+    particles.push({
+      x: x+(Math.random()-0.5)*20,
+      y: y+(Math.random()-0.5)*20,
+      vx: (Math.random()-0.5)*3,
+      vy: -1-Math.random()*2,
+      life: 1.0,
+      decay: 0.03,
+      size: 3+Math.random()*5,
+      color: C.miss,
+      type: 'miss'
+    });
+  }
+}
+
+function drawParticles() {
+  particles.forEach(p => {
+    ctx.save();
+    ctx.globalAlpha = p.life;
+    if(p.type === 'star') {
+      ctx.fillStyle = p.color;
+      ctx.font = `${p.size*2}px monospace`;
+      ctx.fillText('★', p.x, p.y);
+    } else {
+      ctx.fillStyle = p.color;
+      ctx.fillRect(p.x - p.size/2, p.y - p.size/2, p.size, p.size);
+    }
+    ctx.restore();
+  });
+}
+
+function updateParticles() {
+  particles = particles.filter(p => {
+    p.x += p.vx; p.y += p.vy;
+    p.vy += 0.08;
+    p.life -= p.decay;
+    return p.life > 0;
+  });
+}
+
+// ── Floating score popups ──────────────────────────────────────────────────
+function spawnCombo(x, y, text, color) {
+  combos.push({x, y, text, color, life: 1.5, age: 0});
+}
+
+function drawCombos() {
+  combos.forEach(c => {
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, c.life);
+    ctx.fillStyle = c.color;
+    ctx.font = `bold ${16 + (1.5-c.life)*8}px monospace`;
+    ctx.textAlign = 'center';
+    ctx.fillText(c.text, c.x, c.y - c.age * 1.5);
+    ctx.restore();
+  });
+}
+
+function updateCombos() {
+  combos = combos.filter(c => {
+    c.age += 1;
+    c.life -= 0.03;
+    return c.life > 0;
+  });
+}
+
+// ── Spawn tasks ────────────────────────────────────────────────────────────
+function spawnTask() {
+  // Only spawn task types available in current wave
+  let availableTypes = TASK_TYPES.filter(t => t.minWave <= wave);
+  if(availableTypes.length === 0) availableTypes = [TASK_TYPES[0]]; // fallback
+
+  let typeIdx = Math.floor(Math.random() * availableTypes.length);
+  let T = availableTypes[typeIdx];
+  let y = 180 + Math.random() * 120;
+  // Slight speed increase per wave, but much smaller
+  let speedMult = 1 + (wave - 1) * 0.08;
+  tasks.push({
+    x: W + T.w,
+    y,
+    vx: -(T.speed * speedMult + Math.random()*0.15),
+    vy: (Math.random()-0.5)*0.3,
+    type: T.id,
+    wobble: (Math.random()-0.5)*2,
+    age: 0,
+    hit: false,
+    missed: false,
+    missFlash: 0
+  });
+}
+
+// ── Spawn interval based on wave ──────────────────────────────────────────
+function getSpawnInterval() {
+  return Math.max(40, 90 - wave * 8);
+}
+
+// ── Click / swat handler ───────────────────────────────────────────────────
+canvas.addEventListener('click', e => {
+  if(state !== 'playing') return;
+  let rect = canvas.getBoundingClientRect();
+  let mx = (e.clientX - rect.left) * (W / rect.width);
+  let my = (e.clientY - rect.top) * (H / rect.height);
+
+  let hit = false;
+  for(let i = tasks.length-1; i >= 0; i--) {
+    let task = tasks[i];
+    if(task.hit || task.missed) continue;
+    let T = TASK_TYPES.find(t=>t.id===task.type);
+    let hw = T.w/2+16, hh = T.h/2+16;
+    if(mx > task.x-hw && mx < task.x+hw && my > task.y-hh && my < task.y+hh) {
+      task.hit = true;
+      let pts = T.points;
+      score += pts;
+      document.getElementById('scoreDisplay').textContent = score;
+      spawnSwatParticles(task.x, task.y, T.color);
+      spawnCombo(task.x, task.y - T.h/2, `+${pts}`, '#ffe04a');
+      playSwat();
+      saraHitAnim = 8; // trigger swat animation
+      hit = true;
+      break;
+    }
+  }
+
+  // Always show some feedback when clicking
+  if(hit) {
+    // Successful hit - animation already triggered above
+  } else {
+    // Miss click - still show arm animation
+    spawnSwatParticles(mx, my, '#555');
+    saraHitAnim = 8;
+  }
+});
+
+// ── Update lives display ───────────────────────────────────────────────────
+function updateLivesDisplay() {
+  for(let i=1;i<=3;i++){
+    let el = document.getElementById('h'+i);
+    el.style.color = i <= lives ? '#f44' : '#333';
+  }
+}
+
+// ── Main game loop ─────────────────────────────────────────────────────────
+function gameLoop(ts) {
+  requestAnimationFrame(gameLoop);
+  if(state !== 'playing') return;
+
+  frameCount++;
+  saraAnim = Math.sin(frameCount * 0.03) * 2;
+
+  // Update Sara animation states
+  if(saraHitAnim > 0) {
+    saraHitAnim--;
+  }
+
+  // Face state recovery (hit face lasts only a moment)
+  if(saraFaceState === 'hit' && frameCount % 10 === 0) {
+    saraFaceState = 'idle'; // fade hit expression after a few frames
+  }
+
+  // Knockback recovery
+  if(saraKnockback > 0) {
+    saraKnockback *= 0.85; // ease back
+    if(saraKnockback < 0.5) saraKnockback = 0;
+  }
+
+  // Spawn tasks
+  spawnTimer++;
+  if(spawnTimer >= getSpawnInterval()) {
+    spawnTimer = 0;
+    spawnTask();
+    // Sometimes spawn two at once on higher waves
+    if(wave >= 4 && Math.random() < 0.3) spawnTask();
+  }
+
+  // Wave progression
+  let waveThreshold = 5 + wave * 8;
+  if(score >= waveThreshold * wave * 10) {
+    wave++;
+    document.getElementById('waveDisplay').textContent = wave;
+    spawnCombo(W/2, H/2 - 20, `WAVE ${wave}!`, '#44ffaa');
+    playWave();
+  }
+
+  // Update tasks
+  tasks.forEach(task => {
+    if(task.hit) return;
+    task.x += task.vx;
+    task.y += task.vy;
+    task.age++;
+
+    // Bounce vertically within play area
+    if(task.y < 170 || task.y > 310) task.vy *= -1;
+
+    // Missed — reached Sara
+    if(!task.missed && task.x < 280) {
+      task.missed = true;
+      task.missFlash = 30;
+      lives--;
+      updateLivesDisplay();
+      spawnMissParticles(task.x, task.y);
+      spawnCombo(320, 220, 'TASK ACCEPTED!', '#ff4444');
+      playMiss();
+      saraFaceState = 'hit';
+      saraKnockback = 12; // knock her back (no arm animation on hit)
+      if(lives <= 0) {
+        setTimeout(gameOver, 800);
+      }
+    }
+  });
+
+  // Remove off-screen or hit tasks
+  tasks = tasks.filter(t => {
+    if(t.hit && t.age > 30) return false;
+    if(t.missed && t.missFlash <= 0) return false;
+    if(t.x < -100) return false;
+    return true;
+  });
+  tasks.forEach(t => { if(t.missFlash > 0) t.missFlash--; });
+
+  updateParticles();
+  updateCombos();
+
+  // ── Render ────────────────────────────────────────────────────────────
+  ctx.clearRect(0, 0, W, H);
+  drawBackground();
+  drawDesk();
+
+  // Draw tasks (behind Sara)
+  tasks.forEach(t => {
+    if(!t.hit && !t.missed) drawTask(t);
+    if(t.missFlash > 0) {
+      ctx.save();
+      ctx.globalAlpha = t.missFlash/30 * 0.5;
+      ctx.fillStyle = '#ff0000';
+      ctx.fillRect(0, 0, W, H);
+      ctx.restore();
+    }
+  });
+
+  drawSara(saraAnim);
+  drawParticles();
+  drawCombos();
+
+  // Scan line effect
+  ctx.save();
+  ctx.globalAlpha = 0.04;
+  for(let y=0;y<H;y+=2){
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, y, W, 1);
+  }
+  ctx.restore();
+}
+
+// ── Menu / overlay management ──────────────────────────────────────────────
+function startGame() {
+  state = 'playing';
+  score = 0;
+  lives = 3;
+  wave = 1;
+  frameCount = 0;
+  spawnTimer = 0;
+  tasks = [];
+  particles = [];
+  combos = [];
+  document.getElementById('scoreDisplay').textContent = '0';
+  document.getElementById('waveDisplay').textContent = '1';
+  updateLivesDisplay();
+  document.getElementById('overlay').style.display = 'none';
+  startBackgroundMusic();
+}
+
+function gameOver() {
+  state = 'gameover';
+  stopBackgroundMusic();
+  if(score > highScore) {
+    highScore = score;
+    localStorage.setItem('saraHS', highScore);
+  }
+  const overlay = document.getElementById('overlay');
+  overlay.style.display = 'flex';
+  overlay.innerHTML = `
+    <h1>GAME<br>OVER</h1>
+    <div class="subtitle">SARA IS OVERWHELMED</div>
+    <div class="finalScore">SCORE: ${score}</div>
+    <div class="highScore">BEST: ${highScore} | WAVE: ${wave}</div>
+    <div class="story" style="margin-bottom:20px">
+      Sara accepted ${3 - lives + 1} tasks and couldn't<br>
+      take any more. The inbox wins this round.<br><br>
+      Maybe tomorrow she'll swat harder.
+    </div>
+    <button id="startBtn">▶ TRY AGAIN</button>
+  `;
+  document.getElementById('startBtn').addEventListener('click', startGame);
+}
+
+document.getElementById('startBtn').addEventListener('click', startGame);
+
+// Draw initial menu screen
+(function drawMenuBackground() {
+  ctx.clearRect(0, 0, W, H);
+  drawBackground();
+  drawDesk();
+  drawSara(0);
+  // Scan lines
+  ctx.save();
+  ctx.globalAlpha = 0.04;
+  for(let y=0;y<H;y+=2){ ctx.fillStyle='#000'; ctx.fillRect(0,y,W,1); }
+  ctx.restore();
+})();
+
+requestAnimationFrame(gameLoop);
+</script>
+</body>
+</html>
